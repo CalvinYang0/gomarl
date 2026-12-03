@@ -38,15 +38,28 @@ class SoftOneFillGateLearner(OneFillGateLearner):
             note="Static sigmoid interpolation coefficients; not sampled masks or field importance; x=p*state+(1-p)")
         if hasattr(self.mixer, 'freeze_metadata'):
             record.update(gate_freeze=self.mixer.freeze_metadata())
-            record['note'] = 'Sigmoid warmup then fixed binary mask; closed fields fill 1; not a field-importance score'
+            kind = 'Sigmoid' if hasattr(self.mixer, 'gate_logits') else 'Projected'
+            record['note'] = kind+' warmup then fixed binary mask; closed fields fill 1; not a field-importance score'
         elif not hasattr(self.mixer, 'gate_logits'):
-            record['note'] = 'Direct coefficient projected to [0,1] after each optimizer step; initial value is exactly 1'
+            record['note'] = ('Direct coefficient projected to [0,1] after each optimizer step; initial value={:g}'
+                .format(self.contract['initial_probability']))
         path.write_text(json.dumps(record, indent=2, allow_nan=False))
-        fig, ax = plt.subplots(figsize=(max(14, len(self.names) * .15), 3), constrained_layout=True)
+        wide = len(self.names) > 300
+        fig, ax = plt.subplots(figsize=(36 if wide else max(14, len(self.names) * .15), 3),
+                               constrained_layout=True)
         try:
             pixel = ax.imshow(values.unsqueeze(0).numpy(), aspect="auto", vmin=0, vmax=1, cmap="Reds")
             ax.set_yticks([0], labels=["soft gate value"])
-            ax.set_xticks(range(len(self.names)), labels=self.names, rotation=90, fontsize=6)
+            if wide:
+                ticks = set(range(0, len(self.names), (len(self.names) + 47) // 48))
+                noise_start = next((i for i, name in enumerate(self.names) if name == 'noise_0'), None)
+                if noise_start is not None:
+                    ticks.add(noise_start)
+                    ax.axvline(noise_start - .5, color='black', linewidth=.8)
+                ticks = sorted(ticks)
+            else:
+                ticks = list(range(len(self.names)))
+            ax.set_xticks(ticks, labels=[self.names[i] for i in ticks], rotation=90, fontsize=6)
             title = "{} / soft one-fill / seed={} / step={} / x=p*state+(1-p); no sampling".format(
                 self.args.env_args.get("map_name"), self.args.seed, t_env)
             if getattr(self.args, 'mixer_state_refresh_enabled', False):
@@ -56,7 +69,7 @@ class SoftOneFillGateLearner(OneFillGateLearner):
             if 'gate_freeze' in record:
                 title += ' / gate={}'.format('FROZEN binary' if record['gate_freeze']['frozen'] else 'trainable warmup')
             elif not hasattr(self.mixer, 'gate_logits'):
-                title += ' / projected gate / initial=1 exactly'
+                title += ' / projected gate / initial={:g}'.format(self.contract['initial_probability'])
             if self.args.wandb_run_name.startswith("SYNTHETIC"):
                 title = "SYNTHETIC QA — NOT EXPERIMENT DATA\n" + title
             ax.set_title(title)
