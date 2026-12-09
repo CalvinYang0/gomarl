@@ -86,7 +86,7 @@ class ParallelRunner:
         self.ps = []
         for env_idx, worker_conn in enumerate(self.worker_conns):
             worker_env_fn = self._env_fn
-            if self.args.env_args.get('mixer_state_noise', False):
+            if self.args.env_args.get('mixer_state_noise', False) or 'slot_ablation_site' in self.args.env_args:
                 worker_env_fn = CloudpickleWrapper(partial(env_REGISTRY[self.args.env],
                     **dict(self.args.env_args, mixer_state_noise_stream=env_idx)))
             process = Process(
@@ -244,7 +244,8 @@ class ParallelRunner:
         self.mixer_state_cache = begin_mixer_state_refresh(self.args, self.episode_limit, self.batch_size, self.t_env, test_mode=test_mode)
 
         for env_idx in range(self.batch_size):
-            noise_mode = {'mixer_noise_test_mode': bool(test_mode)} if self.args.env_args.get('mixer_state_noise', False) else None
+            noisy = self.args.env_args.get('mixer_state_noise', False) or 'slot_ablation_site' in self.args.env_args
+            noise_mode = {'mixer_noise_test_mode': bool(test_mode)} if noisy else None
             self._send_worker(env_idx, "reset", noise_mode)
             if (
                 self._initial_reset

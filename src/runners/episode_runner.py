@@ -71,7 +71,7 @@ class EpisodeRunner:
 
     def reset(self, test_mode=False):
         self.batch = self.new_batch()
-        if self.args.env_args.get('mixer_state_noise', False):
+        if self.args.env_args.get('mixer_state_noise', False) or 'slot_ablation_site' in self.args.env_args:
             self.env.set_noise_test_mode(bool(test_mode))
         self.env.reset()
         self.t = 0

@@ -121,3 +121,10 @@ mixer_fixed_mask_sha256: ""
 mixer_state_noise: False
 mixer_state_noise_seed: 271828
 mixer_state_noise_multiplier: 1
+slot_ablation_site: "off"
+slot_noise_distribution: normal
+slot_gate_penalty: none
+slot_gate_strength: 0.01
+slot_gate_mean_target: 0.8
+slot_gate_cut_step: 5000000
+slot_gate_cut_threshold: 0.95

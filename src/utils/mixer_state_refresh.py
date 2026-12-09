@@ -22,7 +22,8 @@ def validate(args):
                 'mixer_state_refresh_learner', 'soft_onefill_refresh_learner',
                 'soft_onefill_freeze_refresh_learner', 'projected_onefill_refresh_learner',
                 'projected_onefill_freeze_refresh_learner', 'bernoulli_onefill_refresh_learner',
-                'noise_projected_refresh_learner', 'noise_projected_freeze_refresh_learner'}):
+                'noise_projected_refresh_learner', 'noise_projected_freeze_refresh_learner',
+                'sparse_mixer_refresh'}):
         raise ValueError('Mixer-state refresh requires historical qmix_minimal + qmix + an audited refresh learner')
     interval = getattr(args, 'mixer_state_refresh_stage_steps', None)
     if isinstance(interval, bool) or not isinstance(interval, int) or interval <= 0:

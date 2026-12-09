@@ -15,6 +15,9 @@ from .fixed_mask_noise_learner import (FixedOneFillMaskLearner, NoiseProjectedRe
     NoiseProjectedFreezeRefreshLearner)
 
 REGISTRY = {}
+from .slot_gate_ablation import SparseActorLearner, SparseMixerRefresh
+REGISTRY["sparse_actor_gate"] = SparseActorLearner
+REGISTRY["sparse_mixer_refresh"] = SparseMixerRefresh
 
 REGISTRY["clean_learner"] = CleanLearner
 REGISTRY["group_learner"] = GROUPLearner

@@ -12,6 +12,9 @@ class CleanMAC(BasicMAC):
 
     def __init__(self, scheme, groups, args):
         super().__init__(scheme, groups, args)
+        if getattr(args, 'slot_ablation_site', 'off') == 'actor':
+            from modules.slot_ablation_gate import SlotGate
+            self.agent.obs_slot_gate = SlotGate(int(scheme['obs']['vshape']))
         self._test_gate_probability_sum = None
         self._test_gate_probability_count = 0
         self._test_gate_trajectory_rows = []
@@ -578,6 +581,8 @@ class CleanMAC(BasicMAC):
         # keeps the clean observation, matching the original dual-branch
         # random-gate auxiliary.
         inputs = [batch["obs"][:, t]]
+        if hasattr(self.agent, 'obs_slot_gate'):
+            inputs[0] = self.agent.obs_slot_gate(inputs[0])
         if self.args.obs_last_action:
             if t == 0:
                 inputs.append(th.zeros_like(batch["actions_onehot"][:, t]))

@@ -68,6 +68,7 @@ class Logger:
             or key.startswith("test_hyper_obs_importance/")
             or key.startswith("test_policy_importance/")
             or key.startswith("slot_input/")
+            or key.startswith("slot_gate/")
             or key.startswith("mixer_input/")
             or key.startswith("mixer_branches/")
             or key.startswith("test_visualization/")

@@ -113,6 +113,18 @@ class OneFillGateLearner(MixerInputLearner):
     def _after_main_optimizer_step(self):
         """Opt-in parameter projection, before target copy and diagnostics."""
 
+    def _training_loss(self, td, kl, coefficient):
+        return td + coefficient * kl
+
+    def _log_gate_and_branch(self):
+        p = (self.mixer.coefficients() if hasattr(self.mixer, 'coefficients')
+             else self.mixer.gate_logits.sigmoid()).detach()
+        result = {} if self.mixer.secondary_ones else self._gate_metrics(p)
+        if self.mixer.alpha_logit is not None:
+            result["mixer_branches/alpha_main"] = self.mixer.alpha().detach().item()
+            result["mixer_branches/alpha_secondary"] = 1 - result["mixer_branches/alpha_main"]
+        return result
+
     def train(self, batch, t_env, episode_num):
         self._before_training_update(t_env)
         self.mac.agent.train()
@@ -141,7 +153,7 @@ class OneFillGateLearner(MixerInputLearner):
         if self.objective == "kl":
             kl = bernoulli_gate_kl(self.mixer.gate_logits, self.kl_prior)
             coefficient = self._kl_coefficient(td, kl)
-        loss = td + coefficient * kl
+        loss = self._training_loss(td, kl, coefficient)
         self.optimiser.zero_grad(set_to_none=True)
         gate_grads, mc_count = None, 0
         self.last_gate_aux_loss = None
@@ -178,14 +190,8 @@ class OneFillGateLearner(MixerInputLearner):
         if t_env - self.log_stats_t >= self.args.learner_log_interval:
             metrics = dict(loss_td=td.item(), grad_norm=norm.item(),
                 td_error_abs=selected_error.abs().mean().item())
-            p = (self.mixer.coefficients() if hasattr(self.mixer, 'coefficients')
-                 else self.mixer.gate_logits.sigmoid()).detach()
             metrics.update({"mixer_input/loss_total": loss.item(), "mixer_input/train_updates": self.train_steps})
-            if not self.mixer.secondary_ones:
-                metrics.update(self._gate_metrics(p))
-            if self.mixer.alpha_logit is not None:
-                metrics["mixer_branches/alpha_main"] = self.mixer.alpha().detach().item()
-                metrics["mixer_branches/alpha_secondary"] = 1 - metrics["mixer_branches/alpha_main"]
+            metrics.update(self._log_gate_and_branch())
             if self.objective == "kl":
                 metrics.update({"mixer_input/kl": kl.item(), "mixer_input/kl_coefficient": coefficient,
                     "mixer_input/kl_weighted": coefficient * kl.item(),

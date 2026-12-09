@@ -25,6 +25,10 @@ def sc2_env(**kwargs):
     noise_seed = kwargs.pop('mixer_state_noise_seed', 271828)
     noise_stream = kwargs.pop('mixer_state_noise_stream', 0)
     noise_multiplier = kwargs.pop('mixer_state_noise_multiplier', 1)
+    if 'slot_ablation_site' in kwargs:
+        from .starcraft_mixer_noise import SlotNoiseEnv
+        return SlotNoiseEnv(kwargs.pop('slot_ablation_site'), kwargs.pop('slot_noise_distribution'),
+                            noise_seed, noise_stream, **kwargs)
     if type(noise) is not bool:
         raise ValueError('mixer_state_noise must be boolean')
     if noise:
