@@ -73,7 +73,14 @@ def main():
             if plan["seed"] != 1:
                 continue
             actor = plan["gate_site"] == "actor"
-            learner, batch = (actor_case if actor else make)(plan, temp)
+            case_dir = Path(temp) / plan["job_name"]
+            case_dir.mkdir()
+            def build_case():
+                learner, batch = (actor_case if actor else make)(plan, str(case_dir))
+                # Production supplies this top-level Sacred override via ozstar_train_offline.sbatch.
+                learner.args.seed = int(plan["exports"]["SEED"])
+                return learner, batch
+            learner, batch = build_case()
             learner.train(batch, 4_999_999, 1)
             if plan["cut_at"] is None:
                 learner.train(batch, 5_000_001, 2)
@@ -85,15 +92,17 @@ def main():
                 gate[:3].copy_(gate.new_tensor([.949, .95, .975]))
             learner.train(batch, 5_000_001, 2)
             frozen = gate.detach().clone()
+            snapshots = list(case_dir.rglob("step_005000001*.json"))
+            assert len(snapshots) == 1 and snapshots[0].with_suffix(".png").stat().st_size > 0
             assert th.equal(frozen[:3], gate.new_tensor([0., .95, .975]))
             assert th.equal(frozen, learner._slot(True)[0])
             assert not gate.requires_grad and gate not in learner.optimiser.state
             assert any(p.grad is not None for p in learner.mac.parameters() if p is not gate)
             learner.train(batch, 6_000_000, 3)
             assert th.equal(frozen, gate)
-            learner.save_models(temp)
-            loaded, _ = (actor_case if actor else make)(plan, temp)
-            loaded.load_models(temp)
+            learner.save_models(str(case_dir))
+            loaded, _ = build_case()
+            loaded.load_models(str(case_dir))
             assert not loaded._slot(False)[0].requires_grad and th.equal(loaded._slot(False)[0], frozen)
             print("PASS", plan["job_name"], flush=True)
     print("PASS 54-plan inventory; three layouts; all six arms per map; checkpoint/cutoff")
