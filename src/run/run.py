@@ -224,6 +224,8 @@ def _run_force_open_test(args, runner, n_test_runs, learner=None):
 
 def run_sequential(args, logger):
 
+    if getattr(args, 'mixer_state_additive', False) and not getattr(args, 'mixer_state_noise', False):
+        raise ValueError('Additive mode requires mixer_state_noise=True')
     if getattr(args, 'mixer_state_noise', False):
         from envs.starcraft_mixer_noise import configure_noise_env
         configure_noise_env(args)

@@ -1,4 +1,4 @@
-"""Opt-in D real state + D independent U[0,1) nuisance fields; obs unchanged.
+"""Opt-in appended or additive uniform mixer noise; obs unchanged.
 
 Noise is sampled once per observed simulator timestep and stored in the normal
 replay state. Repeated get_state calls, online/target forwards and diagnostics
@@ -10,25 +10,45 @@ import numpy as np
 from .starcraft import StarCraft2Env
 
 
+def validate_noise_multiplier(value):
+    if type(value) is not int or value < 1:
+        raise ValueError('State noise multiplier must be a positive integer')
+    return value
+
+
 def configure_noise_env(args):
     if not getattr(args, 'mixer_state_noise', False):
         return
+    additive = getattr(args, 'mixer_state_additive', False)
+    expected = 'mixer_state_refresh_learner' if getattr(args, 'mixer_state_refresh_enabled', False) else 'clean_learner'
+    if additive and args.learner != expected:
+        raise ValueError('Additive noise requires ungated QMIX with matching refresh mode')
+    if args.learner == 'clean_learner' and not additive:
+        raise ValueError('Use the historical identity learner for plain concatenation')
     if (args.env != 'sc2' or args.clean_model_type != 'qmix_minimal' or args.mixer != 'qmix' or
-            args.learner not in {'fixed_onefill_mask_learner', 'noise_projected_refresh_learner',
+            args.learner not in {'clean_learner', 'mixer_state_refresh_learner',
+                                'fixed_onefill_mask_learner', 'noise_projected_refresh_learner',
                                 'noise_projected_freeze_refresh_learner'}):
         raise ValueError('State noise is opt-in to the audited ordinary-agent mixer experiments only')
-    args.env_args = dict(args.env_args, mixer_state_noise=True,
-                        mixer_state_noise_seed=args.mixer_state_noise_seed, mixer_state_noise_stream=0)
+    args.env_args = dict(args.env_args, mixer_state_noise=True, mixer_state_additive=additive,
+                        mixer_state_noise_seed=args.mixer_state_noise_seed, mixer_state_noise_stream=0,
+                        mixer_state_noise_multiplier=validate_noise_multiplier(
+                            getattr(args, 'mixer_state_noise_multiplier', 1)))
 
 
 class MixerNoiseStarCraft2Env(StarCraft2Env):
-    def __init__(self, noise_seed=271828, noise_stream=0, **kwargs):
+    def __init__(self, noise_seed=271828, noise_stream=0, noise_multiplier=1, additive=False, **kwargs):
         if type(noise_seed) is not int or noise_seed < 0 or type(noise_stream) is not int or noise_stream < 0:
             raise ValueError('Noise seed and worker stream must be nonnegative integers')
+        self.noise_multiplier = validate_noise_multiplier(noise_multiplier)
+        if type(additive) is not bool or (additive and self.noise_multiplier != 1):
+            raise ValueError('Additive noise needs exactly one draw per state field')
+        self.additive = additive
         super().__init__(**kwargs)
         if self.obs_instead_of_state:
             raise ValueError('State-noise experiment requires ordinary global state, not concatenated observations')
         self.raw_state_dim = int(super().get_state_size())
+        self.noise_dim = self.raw_state_dim * self.noise_multiplier
         seed = 0 if self._seed is None else int(self._seed)
         self._noise_rng = [np.random.default_rng(np.random.SeedSequence(
             [seed % 2**32, noise_seed, noise_stream, mode])) for mode in (0, 1)]
@@ -46,7 +66,9 @@ class MixerNoiseStarCraft2Env(StarCraft2Env):
         return super().reset()
 
     def get_state_size(self):
-        return 2 * int(super().get_state_size())
+        if self.additive:
+            return int(super().get_state_size())
+        return (1 + self.noise_multiplier) * int(super().get_state_size())
 
     def get_state(self):
         raw = np.asarray(super().get_state(), dtype=np.float32)
@@ -55,12 +77,18 @@ class MixerNoiseStarCraft2Env(StarCraft2Env):
         key = (self._noise_test, int(self._episode_steps))
         if key != self._noise_cache_step:
             self._noise_cache = self._noise_rng[int(self._noise_test)].random(
-                self.raw_state_dim, dtype=np.float32)
+                self.noise_dim, dtype=np.float32)
             self._noise_cache_step = key
+        if self.additive:
+            return raw + self._noise_cache
         return np.concatenate((raw, self._noise_cache)).astype(np.float32, copy=False)
 
     def get_env_info(self):
         info = super().get_env_info()
+        if self.additive:
+            info.update(mixer_noise_raw_state_dim=self.raw_state_dim, mixer_noise_dim=0,
+                        mixer_noise_distribution='additive_uniform_0_1')
+            return info
         info.update(mixer_noise_raw_state_dim=self.raw_state_dim,
-                    mixer_noise_dim=self.raw_state_dim, mixer_noise_distribution='uniform_0_1')
+                    mixer_noise_dim=self.noise_dim, mixer_noise_distribution='uniform_0_1')
         return info

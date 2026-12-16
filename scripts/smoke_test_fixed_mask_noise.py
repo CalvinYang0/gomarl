@@ -121,7 +121,10 @@ def make(plan, temp):
     args.local_results_path, args.unique_token = temp, 'SYNTHETIC_same_second'
     args.wandb_run_name = plan['job_name']
     noise = args.mixer_state_noise
-    args.state_shape *= 2 if noise else 1
+    multiplier = args.env_args.get('mixer_state_noise_multiplier', 1) if noise else 0
+    additive = args.env_args.get('mixer_state_additive', False)
+    if not additive:
+        args.state_shape *= 1 + multiplier
     scheme = {k: v for k, v in raw.scheme.items() if k not in {'filled', 'actions_onehot'}}
     scheme['state'] = dict(vshape=args.state_shape)
     scheme.update(extra_scheme(args, args.state_shape, 4))
@@ -129,7 +132,9 @@ def make(plan, temp):
         preprocess={'actions': ('actions_onehot', [OneHot(args.n_actions)])})
     data = {k: v.clone() for k, v in raw.data.transition_data.items() if k != 'actions_onehot'}
     if noise:
-        data['state'] = th.cat((data['state'], th.rand_like(data['state'])), dim=-1)
+        real = data['state']
+        extra = th.rand((*real.shape[:-1], real.shape[-1]*multiplier), dtype=real.dtype)
+        data['state'] = real + extra if additive else th.cat((real, extra), dim=-1)
     batch.update(data, mark_filled=False)
     if args.mixer_state_refresh_enabled:
         for idx in range(batch.batch_size):

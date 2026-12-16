@@ -8,6 +8,7 @@ from .soft_onefill_gate_learner import SoftOneFillGateLearner
 from .soft_onefill_warmup_learner import (ProjectedOneFillRefreshLearner,
     ProjectedFreezeOneFillRefreshLearner)
 from modules.mixers.fixed_onefill_mask import FixedOneFillMaskMixer
+from utils.mixer_state_importance import noisy_state_raw_dim
 
 
 class UniqueMaskDiagnostics:
@@ -26,10 +27,10 @@ class UniqueMaskDiagnostics:
     def _gate_metrics(self, values):
         result = super()._gate_metrics(values)
         if self.args.env_args.get('mixer_state_noise', False):
-            half = values.numel()//2
-            result.update({'mixer_input/real_gate_mean': values[:half].mean().item(),
-                'mixer_input/noise_gate_mean': values[half:].mean().item(),
-                'mixer_input/noise_gate_below_01_fraction': (values[half:] < .1).float().mean().item()})
+            real = noisy_state_raw_dim(self.args, values.numel())
+            result.update({'mixer_input/real_gate_mean': values[:real].mean().item(),
+                'mixer_input/noise_gate_mean': values[real:].mean().item(),
+                'mixer_input/noise_gate_below_01_fraction': (values[real:] < .1).float().mean().item()})
         return result
 
 
@@ -45,6 +46,9 @@ class FixedOneFillMaskLearner(UniqueMaskDiagnostics, SoftOneFillGateLearner):
             gate_gradient='none; registered buffer', initial_probability=None,
             fixed_mask=self.mixer.coefficients().tolist(), fixed_mask_source=self.mixer.source,
             noise_state=bool(args.env_args.get('mixer_state_noise', False)))
+        ratio = args.env_args.get('mixer_state_noise_multiplier', 1)
+        if self.contract['noise_state'] and ratio != 1:
+            self.contract['noise_ratio'] = ratio
 
     def load_models(self, path):
         saved = th.load(str(Path(path)/'onefill_training.th'), map_location='cpu', weights_only=False)
@@ -58,9 +62,10 @@ class FixedOneFillMaskLearner(UniqueMaskDiagnostics, SoftOneFillGateLearner):
 class NoiseProjectedRefreshLearner(UniqueMaskDiagnostics, ProjectedOneFillRefreshLearner):
     def __init__(self, mac, scheme, logger, args):
         if not args.env_args.get('mixer_state_noise', False):
-            raise ValueError('Noisy gate learner requires D real + D collected noise fields')
+            raise ValueError('Noisy gate learner requires collected state noise')
         super().__init__(mac, scheme, logger, args)
-        self.contract.update(noise_distribution='uniform_0_1', noise_ratio=1,
+        self.contract.update(noise_distribution='uniform_0_1',
+            noise_ratio=args.env_args.get('mixer_state_noise_multiplier', 1),
             noise_scope='global mixer state only; private per-worker train/eval RNG; stored in replay',
             noise_refresh='full concatenated state uses the historical 8M curriculum')
 
@@ -69,7 +74,7 @@ class NoiseProjectedFreezeRefreshLearner(UniqueMaskDiagnostics, ProjectedFreezeO
     """Same collected-noise/TD recipe, with one explicit binary gate freeze."""
     def __init__(self, mac, scheme, logger, args):
         if not args.env_args.get('mixer_state_noise', False):
-            raise ValueError('Noise freeze learner requires the collected D+D state')
+            raise ValueError('Noise freeze learner requires collected state noise')
         super().__init__(mac, scheme, logger, args)
         # Keep freeze time explicit, rather than implicitly coupling it to the
         # refresh endpoint. The submitter pins both for the requested experiment.
@@ -77,16 +82,17 @@ class NoiseProjectedFreezeRefreshLearner(UniqueMaskDiagnostics, ProjectedFreezeO
         if type(steps) is not int or steps <= 0:
             raise ValueError('Noise gate freeze step must be a positive integer')
         self.freeze_steps = steps
-        self.contract.update(freeze_steps=steps, noise_distribution='uniform_0_1', noise_ratio=1,
+        self.contract.update(freeze_steps=steps, noise_distribution='uniform_0_1',
+            noise_ratio=args.env_args.get('mixer_state_noise_multiplier', 1),
             noise_scope='global mixer state only; private per-worker train/eval RNG; stored in replay',
             noise_refresh='full concatenated state uses the pinned curriculum',
             noise_refresh_full_steps=self.refresh_contract['full_steps'])
 
     def _gate_metrics(self, values):
         metrics = super()._gate_metrics(values)
-        half = values.numel()//2
-        metrics.update({'mixer_input/real_exact_closed_slots': int((values[:half] == 0).sum()),
-                        'mixer_input/noise_exact_closed_slots': int((values[half:] == 0).sum())})
+        real = noisy_state_raw_dim(self.args, values.numel())
+        metrics.update({'mixer_input/real_exact_closed_slots': int((values[:real] == 0).sum()),
+                        'mixer_input/noise_exact_closed_slots': int((values[real:] == 0).sum())})
         return metrics
 
     def _before_training_update(self, t_env):

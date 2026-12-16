@@ -11,14 +11,20 @@ from pathlib import Path
 import torch as th
 
 
+def noisy_state_raw_dim(args, state_dim):
+    multiplier = args.env_args.get('mixer_state_noise_multiplier', 1)
+    if type(multiplier) is not int or multiplier < 1 or state_dim <= 0 or state_dim % (1 + multiplier):
+        raise ValueError('State size does not match D real plus multiplier * D noise fields')
+    return state_dim // (1 + multiplier)
+
+
 def state_slot_names(args, state_dim):
     env = args.env_args
-    if env.get('mixer_state_noise', False):
-        if state_dim <= 0 or state_dim % 2:
-            raise ValueError('Noise state requires D real plus D noise fields')
+    if env.get('mixer_state_noise', False) and not env.get('mixer_state_additive', False):
+        raw_dim = noisy_state_raw_dim(args, state_dim)
         raw = copy(args)
         raw.env_args = dict(env, mixer_state_noise=False)
-        return state_slot_names(raw, state_dim//2) + ['noise_{}'.format(i) for i in range(state_dim//2)]
+        return state_slot_names(raw, raw_dim) + ['noise_{}'.format(i) for i in range(state_dim - raw_dim)]
     marine_maps = {"5m_vs_6m": (5, 6), "8m_vs_9m": (8, 9)}
     if env.get("map_name") in marine_maps and not env.get("obs_instead_of_state", False):
         allies, enemies = marine_maps[env["map_name"]]
