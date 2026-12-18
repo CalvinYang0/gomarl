@@ -529,3 +529,5 @@ def args_sanity_check(config, _log):
         config["test_nepisode"] = (config["test_nepisode"]//config["batch_size_run"]) * config["batch_size_run"]
 
     return config
+    if getattr(args, 'mixer_noise_profile', 'uniform') != 'uniform' and not getattr(args, 'mixer_state_noise', False):
+        raise ValueError('Noise profiles require mixer_state_noise=True')

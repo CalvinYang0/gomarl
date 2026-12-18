@@ -284,3 +284,5 @@ class EpisodeRunner:
             if k != "n_episodes":
                 self.logger.log_stat(prefix + k + "_mean" , v/stats["n_episodes"], self.t_env)
         stats.clear()
+            if self.args.env_args.get('mixer_noise_profile') in ('add_decay8m', 'concat_decay8m'):
+                self.env.set_noise_progress(self.t_env)

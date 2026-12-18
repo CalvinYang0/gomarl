@@ -244,7 +244,10 @@ class ParallelRunner:
         self.mixer_state_cache = begin_mixer_state_refresh(self.args, self.episode_limit, self.batch_size, self.t_env, test_mode=test_mode)
 
         for env_idx in range(self.batch_size):
-            noise_mode = {'mixer_noise_test_mode': bool(test_mode)} if self.args.env_args.get('mixer_state_noise', False) else None
+            noisy = self.args.env_args.get('mixer_state_noise', False)
+            noise_mode = {'mixer_noise_test_mode': bool(test_mode)} if noisy else None
+            if self.args.env_args.get('mixer_noise_profile') in ('add_decay8m', 'concat_decay8m'):
+                noise_mode['noise_progress'] = int(self.t_env)
             self._send_worker(env_idx, "reset", noise_mode)
             if (
                 self._initial_reset
@@ -579,7 +582,7 @@ def env_worker(remote, env_fn, reset_retries=0, reset_retry_delay=1.0):
         nonlocal env
         env = env_fn.x()
 
-    def reset_with_retry(noise_test_mode=None):
+    def reset_with_retry(noise_test_mode=None, noise_progress=None):
         last_error = None
         for attempt in range(reset_retries + 1):
             try:
@@ -587,6 +590,8 @@ def env_worker(remote, env_fn, reset_retries=0, reset_retry_delay=1.0):
                     create_env()
                 if noise_test_mode is not None:
                     env.set_noise_test_mode(noise_test_mode)
+                if noise_progress is not None:
+                    env.set_noise_progress(noise_progress)
                 env.reset()
                 return
             except Exception as err:
@@ -654,7 +659,7 @@ def env_worker(remote, env_fn, reset_retries=0, reset_retry_delay=1.0):
                     remote.send({"render_frame": safe_render_frame()})
                 elif cmd == "reset":
                     noise_test_mode = data.get('mixer_noise_test_mode') if isinstance(data, dict) else None
-                    reset_with_retry(noise_test_mode)
+                    reset_with_retry(noise_test_mode, data.get('noise_progress') if isinstance(data, dict) else None)
                     response = {
                         "state": env.get_state(),
                         "avail_actions": env.get_avail_actions(),

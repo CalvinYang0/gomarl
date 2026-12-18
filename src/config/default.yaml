@@ -122,3 +122,4 @@ mixer_state_noise: False
 mixer_state_noise_seed: 271828
 mixer_state_noise_multiplier: 1
 mixer_state_additive: False  # use s + U[0,1)^D instead of concatenation
+mixer_noise_profile: uniform  # uniform, add_decay8m, ones, or concat_decay8m
