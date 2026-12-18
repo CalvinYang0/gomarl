@@ -51,6 +51,9 @@ def check_inputs(plan, factory, base, configure, cfg):
 def inputs_only():
     """Use the production noise wrapper and factory without SC2 or PyTorch."""
     root = suite.old.ROOT
+    for path in ('run/run.py', 'runners/episode_runner.py', 'runners/parallel_runner.py'):
+        source = root / 'src' / path
+        compile(source.read_bytes(), str(source), 'exec')
     plans = suite.build_plans(root)
     suite.old.validate_config_keys(root, plans)
     dims = {name: dim for _, name, dim in suite.old.base.MAPS}

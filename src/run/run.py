@@ -226,6 +226,8 @@ def run_sequential(args, logger):
 
     if getattr(args, 'mixer_state_additive', False) and not getattr(args, 'mixer_state_noise', False):
         raise ValueError('Additive mode requires mixer_state_noise=True')
+    if getattr(args, 'mixer_noise_profile', 'uniform') != 'uniform' and not getattr(args, 'mixer_state_noise', False):
+        raise ValueError('Noise profiles require mixer_state_noise=True')
     if getattr(args, 'mixer_state_noise', False):
         from envs.starcraft_mixer_noise import configure_noise_env
         configure_noise_env(args)
@@ -529,5 +531,3 @@ def args_sanity_check(config, _log):
         config["test_nepisode"] = (config["test_nepisode"]//config["batch_size_run"]) * config["batch_size_run"]
 
     return config
-    if getattr(args, 'mixer_noise_profile', 'uniform') != 'uniform' and not getattr(args, 'mixer_state_noise', False):
-        raise ValueError('Noise profiles require mixer_state_noise=True')

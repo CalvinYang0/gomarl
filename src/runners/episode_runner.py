@@ -73,6 +73,8 @@ class EpisodeRunner:
         self.batch = self.new_batch()
         if self.args.env_args.get('mixer_state_noise', False):
             self.env.set_noise_test_mode(bool(test_mode))
+            if self.args.env_args.get('mixer_noise_profile') in ('add_decay8m', 'concat_decay8m'):
+                self.env.set_noise_progress(self.t_env)
         self.env.reset()
         self.t = 0
         self.mixer_state_cache = begin_mixer_state_refresh(self.args, self.episode_limit, 1, self.t_env, test_mode=test_mode)
@@ -284,5 +286,3 @@ class EpisodeRunner:
             if k != "n_episodes":
                 self.logger.log_stat(prefix + k + "_mean" , v/stats["n_episodes"], self.t_env)
         stats.clear()
-            if self.args.env_args.get('mixer_noise_profile') in ('add_decay8m', 'concat_decay8m'):
-                self.env.set_noise_progress(self.t_env)
