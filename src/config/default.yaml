@@ -122,3 +122,5 @@ mixer_state_noise: False
 mixer_state_noise_seed: 271828
 mixer_state_noise_multiplier: 1
 mixer_state_additive: False  # use s + U[0,1)^D instead of concatenation
+mixer_dropout_mode: "off"  # fixed, gated, learned
+mixer_dropout_p: 0.8  # probability of dropping, not keeping

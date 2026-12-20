@@ -58,8 +58,15 @@ class CleanLearner:
 
         mixer_name = getattr(args, "mixer", "qmix")
         if mixer_name == "qmix":
-            self.mixer = QMixer(args)
+            use_dropout = getattr(args, "mixer_dropout_mode", "off") != "off"
+            if use_dropout:
+                from modules.mixers.state_dropout import StateDropoutMixer
+                self.mixer = StateDropoutMixer(args)
+            else:
+                self.mixer = QMixer(args)
             self.target_mixer = copy.deepcopy(self.mixer)
+            if use_dropout:
+                self.target_mixer.eval()
             self.params += list(self.mixer.parameters())
         elif mixer_name == "vdn":
             self.mixer = VDNMixer()
@@ -3749,7 +3756,10 @@ class CleanLearner:
                     )
                 chosen_agent_qvals = chosen_action_qvals
                 with th.set_grad_enabled(th.is_grad_enabled() and not self.diagnostic_main_no_grad):
-                    chosen_action_qvals = self.mixer(chosen_action_qvals, batch["state"][:, :-1])
+                    if getattr(self.args, "mixer_dropout_mode", "off") != "off":
+                        chosen_action_qvals = self.mixer(chosen_action_qvals, batch["state"][:, :-1], sample=True)
+                    else:
+                        chosen_action_qvals = self.mixer(chosen_action_qvals, batch["state"][:, :-1])
 
             td_error = chosen_action_qvals - targets.detach()
             td_mask = mask.expand_as(td_error)
@@ -4794,6 +4804,12 @@ class CleanLearner:
             )
             grad_norm = th.nn.utils.clip_grad_norm_(self.params, self.args.grad_norm_clip)
             self.optimiser.step()
+
+        if getattr(self.args, "mixer_dropout_mode", "off") != "off":
+            self.mixer.project()
+            if t_env - self.log_stats_t >= self.args.learner_log_interval:
+                for key, value in self.mixer.stats().items():
+                    self.logger.log_stat("mixer_dropout/" + key, value, t_env)
 
         if (
             semantic_router is not None
